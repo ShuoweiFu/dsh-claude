@@ -115,14 +115,18 @@ let gatewayRows: readonly ClaudeModelRow[] | undefined
 let gatewayInflight: Promise<readonly ClaudeModelRow[]> | undefined
 let gatewayGeneration = 0
 
-function gatewayDefaultId(current: ClaudeGateway): string {
+/** A gateway model id that is safe to dispatch: the configured default, or the
+ *  first model the gateway actually advertised. Undefined when neither is
+ *  available -- callers must not guess an Anthropic alias in that state. */
+function gatewayDefaultId(current: ClaudeGateway): string | undefined {
   if (current.defaultModel.length > 0) return current.defaultModel
-  return gatewayRows?.[0]?.id ?? 'default'
+  return gatewayRows?.[0]?.id
 }
 
 function gatewayFallbackRows(current: ClaudeGateway): readonly ClaudeModelRow[] {
-  const id = current.defaultModel.length > 0 ? current.defaultModel : 'default'
-  return [{ id, value: id, name: id === 'default' ? 'Default (recommended)' : id, description: '' }]
+  if (current.defaultModel.length === 0) return []
+  const id = current.defaultModel
+  return [{ id, value: id, name: id, description: '' }]
 }
 
 function gatewayModelRows(models: readonly ClaudeGatewayModel[], current: ClaudeGateway): readonly ClaudeModelRow[] {
@@ -339,8 +343,17 @@ export function claudeModelRow(id: string): ClaudeModelRow | undefined {
 export function canonicalClaudeModelId(id: string): string {
   const row = claudeModelRow(id)
   if (row !== undefined) return row.id
-  if (gateway !== undefined) return gatewayDefaultId(gateway)
+  if (gateway !== undefined) return gatewayDefaultId(gateway) ?? id
   return id
+}
+
+/** Fail closed instead of dispatching an unconfirmed gateway alias. */
+function requireGatewayDefaultId(current: ClaudeGateway): string {
+  const model = gatewayDefaultId(current)
+  if (model !== undefined) return model
+  throw new Error(
+    'dsh-claude: no gateway model is known; set ANTHROPIC_MODEL or make the gateway model list reachable before sending a request',
+  )
 }
 
 /**
@@ -353,7 +366,7 @@ export function canonicalClaudeModelId(id: string): string {
 export function claudeModelValue(id: string): string {
   const row = claudeModelRow(id)
   if (row !== undefined) return row.value
-  if (gateway !== undefined) return gatewayDefaultId(gateway)
+  if (gateway !== undefined) return requireGatewayDefaultId(gateway)
   return id
 }
 
@@ -363,7 +376,7 @@ export function claudeModelValue(id: string): string {
  * those aliases, so use its configured default model instead.
  */
 export function gatewaySafeClaudeModel(alias: string): string {
-  return gateway === undefined ? alias : gatewayDefaultId(gateway)
+  return gateway === undefined ? alias : requireGatewayDefaultId(gateway)
 }
 
 /** Test seam: drop the learned lineup. */

@@ -186,6 +186,27 @@ describe('gateway model catalog', () => {
     expect(claudeLineupKnown()).toBe(true)
   })
 
+  it('advertises and dispatches nothing while no gateway model is confirmed', async () => {
+    let reachable = false
+    configureClaudeGateway(gateway(async () => {
+      if (!reachable) throw new Error('unreachable')
+      return json({ data: [{ id: 'deepseek-flash' }] })
+    }, ''))
+    const first = await ensureClaudeModels(async () => [])
+    expect(first).toEqual([])
+    expect(latestClaudeModels()).toEqual([])
+    expect(claudeLineupKnown()).toBe(false)
+    expect(canonicalClaudeModelId('default')).toBe('default')
+    expect(() => claudeModelValue('default')).toThrow(/no gateway model is known/u)
+    expect(() => claudeModelValue('opus')).toThrow(/no gateway model is known/u)
+    expect(() => gatewaySafeClaudeModel('haiku')).toThrow(/no gateway model is known/u)
+    reachable = true
+    const second = await ensureClaudeModels(async () => [])
+    expect(second.map(row => row.id)).toEqual(['deepseek-flash'])
+    expect(claudeModelValue('default')).toBe('deepseek-flash')
+    expect(gatewaySafeClaudeModel('haiku')).toBe('deepseek-flash')
+  })
+
   it('returns to the official Claude lineup when the gateway is cleared', async () => {
     configureClaudeGateway(gateway(async () => json({ data: [{ id: 'deepseek-flash' }] })))
     await ensureClaudeModels(async () => [])
